@@ -1,0 +1,88 @@
+name: $(BuildDefinitionName)_$(SourceBranchName)_$(Date:yyyyMMdd)$(Rev:.r)
+
+trigger:
+  branches:
+    include:
+      - main
+  paths:
+    include:
+      - terraform/**
+      - pipelines/**
+
+pr:
+  branches:
+    include:
+      - main
+  paths:
+    include:
+      - terraform/**
+      - pipelines/**
+
+variables:
+  - name: azureServiceConnection
+    value: 'sc-azure-devops-oidc'
+  - name: terraformWorkingDirectory
+    value: '$(System.DefaultWorkingDirectory)/terraform'
+  - name: backendResourceGroup
+    value: 'rg-terraform-state'
+  - name: backendStorageAccount
+    value: 'sttfstateenterprise01'
+  - name: backendContainer
+    value: 'tfstate'
+  - name: backendKey
+    value: 'cicd-automation.terraform.tfstate'
+
+stages:
+  - stage: PR_Quality_Gates
+    displayName: 'Stage 1: PR Static Quality & Security Gates'
+    jobs:
+      - job: CodeValidation
+        displayName: 'Linting, Static Analysis & Secrets Scan'
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - template: templates/pr-validation.yml
+            parameters:
+              workingDirectory: $(terraformWorkingDirectory)
+
+  - stage: Terraform_Plan
+    displayName: 'Stage 2: Terraform Plan (OIDC Authenticated)'
+    dependsOn: PR_Quality_Gates
+    condition: succeeded()
+    jobs:
+      - job: GeneratePlan
+        displayName: 'Generate Plan Artifact'
+        pool:
+          vmImage: 'ubuntu-latest'
+        steps:
+          - template: templates/terraform-plan.yml
+            parameters:
+              azureServiceConnection: $(azureServiceConnection)
+              workingDirectory: $(terraformWorkingDirectory)
+              backendResourceGroup: $(backendResourceGroup)
+              backendStorageAccount: $(backendStorageAccount)
+              backendContainer: $(backendContainer)
+              backendKey: $(backendKey)
+
+  - stage: Terraform_Apply
+    displayName: 'Stage 3: Manual Approval & Deployment'
+    dependsOn: Terraform_Plan
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    jobs:
+      - deployment: ApplyInfrastructure
+        displayName: 'Apply Approved Terraform Plan'
+        environment: 'production-cloud-infrastructure'
+        pool:
+          vmImage: 'ubuntu-latest'
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - template: templates/terraform-apply.yml
+                  parameters:
+                    azureServiceConnection: $(azureServiceConnection)
+                    workingDirectory: $(terraformWorkingDirectory)
+                    backendResourceGroup: $(backendResourceGroup)
+                    backendStorageAccount: $(backendStorageAccount)
+                    backendContainer: $(backendContainer)
+                    backendKey: $(backendKey)

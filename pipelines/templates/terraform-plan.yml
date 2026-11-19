@@ -1,0 +1,37 @@
+parameters:
+  - name: azureServiceConnection
+    type: string
+  - name: workingDirectory
+    type: string
+  - name: backendResourceGroup
+    type: string
+  - name: backendStorageAccount
+    type: string
+  - name: backendContainer
+    type: string
+  - name: backendKey
+    type: string
+
+steps:
+  - task: AzureCLI@2
+    displayName: 'Terraform Init & Plan with OIDC'
+    inputs:
+      azureSubscription: ${{ parameters.azureServiceConnection }}
+      scriptType: 'bash'
+      scriptLocation: 'inlineScript'
+      workingDirectory: ${{ parameters.workingDirectory }}
+      inlineScript: |
+        set -e
+        echo "Initializing Terraform backend with state locking..."
+        terraform init \
+          -backend-config="resource_group_name=${{ parameters.backendResourceGroup }}" \
+          -backend-config="storage_account_name=${{ parameters.backendStorageAccount }}" \
+          -backend-config="container_name=${{ parameters.backendContainer }}" \
+          -backend-config="key=${{ parameters.backendKey }}"
+
+        echo "Generating execution plan..."
+        terraform plan -out=tfplan -input=false
+
+  - publish: ${{ parameters.workingDirectory }}/tfplan
+    artifact: tfplan
+    displayName: 'Publish Execution Plan Artifact'

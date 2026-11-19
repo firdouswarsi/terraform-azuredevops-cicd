@@ -1,0 +1,10 @@
+project_name = "tf-cicd"
+environment  = "prod"
+location     = "eastus"
+
+tags = {
+  Project     = "terraform-azuredevops-cicd"
+  Owner       = "Firdous Warsi"
+  Environment = "Production"
+  ManagedBy   = "AzureDevOps"
+}
